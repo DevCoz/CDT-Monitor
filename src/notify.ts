@@ -17,6 +17,9 @@
 import type { Env } from "./env";
 import * as messages from "./messages";
 import * as repo from "./repo";
+import { isSafeHttpsUrl, todayKey } from "./utils";
+
+export { todayKey };
 
 /** 与 Python `notify.Message` 对应。`titleHtml`/`body` 是 CONTRACT 约定的字段名，
  *  `html`/`text` 保留 Python 字段名作兼容（notify 内部用 bodyHtml/body）。 */
@@ -41,10 +44,6 @@ export type NotifyChannel = "telegram" | "email" | "webhook";
 export const BRAND = "CDT-Management";
 /** 与 Python `settings.HTTP_TIMEOUT`（12 秒）一致。 */
 export const HTTP_TIMEOUT_MS = 12_000;
-
-function cfg(config: Record<string, string>): Record<string, string> {
-  return config;
-}
 
 function isDryRun(env: Env): boolean {
   return env.CDT_DRY_RUN === "1";
@@ -150,44 +149,6 @@ export async function sendAll(
   return results;
 }
 
-/** Panel-timezone date key (YYYY-MM-DD) for daily-traffic baselines. */
-export function todayKey(tz: string): string {
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: tz,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
-  } catch {
-    return new Date().toISOString().slice(0, 10);
-  }
-}
-
-/** Today's traffic for one server: month-to-date used minus the midnight baseline. */
-async function dailyTraffic(
-  env: Env,
-  server: repo.ServerView,
-  today: string,
-): Promise<number> {
-  const used = Number(server.traffic_used ?? 0) || 0;
-  const key = `${repo.TRAFFIC_DAY_PREFIX}${server.id}:${today}`;
-  const baseline = await repo.flagValueNum(env, key);
-  if (baseline === null) {
-    // First sight today (server just added, or first round after deploy):
-    // start counting from now; today's figure grows from here.
-    await repo.ensureFlagValue(env, key, used);
-    return 0;
-  }
-  return Math.max(0, used - baseline);
-}
-
-/**
- * Append the traffic/cost footer to an event notification, so every report
- * carries the day's and month's numbers after the main event (like the
- * CDT Monitor daily report). The daily report itself already has these
- * numbers per server, so it is left alone.
- */
 export async function withTrafficFooter(
   env: Env,
   config: Record<string, string>,
@@ -198,10 +159,21 @@ export async function withTrafficFooter(
   if (servers.length === 0) return message;
   const tz = config["timezone"] || "Asia/Shanghai";
   const today = todayKey(tz);
+  const baselines = await repo.getFlagsByPrefix(env, repo.TRAFFIC_DAY_PREFIX);
   const dailyById = new Map<number, number>();
+  const missingWrites: Promise<void>[] = [];
   for (const server of servers) {
-    dailyById.set(server.id, await dailyTraffic(env, server, today));
+    const used = Number(server.traffic_used ?? 0) || 0;
+    const key = `${repo.TRAFFIC_DAY_PREFIX}${server.id}:${today}`;
+    const baseline = baselines.get(key);
+    if (baseline === undefined) {
+      missingWrites.push(repo.ensureFlagValue(env, key, used));
+      dailyById.set(server.id, 0);
+    } else {
+      dailyById.set(server.id, Math.max(0, used - baseline));
+    }
   }
+  if (missingWrites.length > 0) await Promise.all(missingWrites);
   const footer = messages.trafficFooter(servers, dailyById);
   const html = `\n\n${footer}`;
   const text = `\n\n${stripTags(footer)}`;
@@ -430,7 +402,10 @@ async function sendWebhook(
   config: Record<string, string>,
   message: Message,
 ): Promise<void> {
-  const url = config["notify_wh_url"] ?? "";
+  const url = (config["notify_wh_url"] ?? "").trim();
+  if (!isSafeHttpsUrl(url)) {
+    throw new Error("Webhook 地址不合法（仅允许公网 HTTPS 地址）");
+  }
   const method = (config["notify_wh_method"] ?? "POST").toUpperCase();
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const rawHeaders = config["notify_wh_headers"] ?? "";
