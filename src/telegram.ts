@@ -28,15 +28,37 @@ import * as repo from "./repo";
 import * as notify from "./notify";
 import * as messages from "./messages";
 import * as dns from "./dns";
+import * as security from "./security";
 import {
   keepaliveWindowDetail,
   manualAction,
   reconcileAll,
 } from "./shift";
 import type { KeepaliveView, ServerView } from "./repo";
+import {
+  type AnyRow,
+  fmtDateTime,
+  isRow,
+  isSafeHttpsUrl,
+  numOf,
+  rowOf,
+  strOf,
+} from "./utils";
 
-/** Telegram webhook 入口（自定义域名，workers.dev 在此账号上不可用）。 */
-export const TELEGRAM_WEBHOOK_URL = "https://cdt.bing.cc.cd/api/telegram";
+/** Resolve the Telegram webhook URL from PUBLIC_BASE_URL; empty if not configured. */
+export function resolveWebhookUrl(env: Env): string {
+  const base = (env.PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  if (!base) return "";
+  const url = `${base}/api/telegram`;
+  return isSafeHttpsUrl(url) ? url : "";
+}
+
+/** Constant-time verification of Telegram's X-Telegram-Bot-Api-Secret-Token header. */
+export function verifyWebhookSecret(env: Env, headerValue: string): boolean {
+  const expected = (env.TELEGRAM_WEBHOOK_SECRET ?? "").trim();
+  if (!expected || !headerValue) return false;
+  return security.timingSafeEqualStr(headerValue, expected);
+}
 
 /** 已注册的 webhook 地址（注册成功后记在这里，避免重复调 setWebhook）。 */
 const TG_WEBHOOK_URL_KEY = "tg_webhook_url";
@@ -55,46 +77,7 @@ interface TgCtx {
   defer: Defer;
 }
 
-// ---------------------------------------------------------------------------
-// Telegram update 的最小结构（只取用到的字段，其余忽略）
-// ---------------------------------------------------------------------------
-
-type AnyRow = Record<string, unknown>;
-
-const isRow = (v: unknown): v is AnyRow =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-const rowOf = (v: unknown): AnyRow => (isRow(v) ? v : {});
-const strOf = (v: unknown, fallback = ""): string =>
-  typeof v === "string" ? v : v === null || v === undefined ? fallback : String(v);
-const numOf = (v: unknown, fallback = 0): number => {
-  const n = typeof v === "number" ? v : Number(v);
-  return Number.isFinite(n) ? n : fallback;
-};
-
 const esc = (v: unknown): string => messages.escapeHtml(strOf(v));
-
-// ---------------------------------------------------------------------------
-// 时间（Asia/Shanghai 显示）
-// ---------------------------------------------------------------------------
-
-function fmtDateTime(ts: number, tz: string): string {
-  const d = new Date(ts * 1000);
-  try {
-    return new Intl.DateTimeFormat("zh-CN", {
-      timeZone: tz,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    })
-      .format(d)
-      .replace(/\//g, "-");
-  } catch {
-    return d.toISOString().slice(0, 16).replace("T", " ");
-  }
-}
 
 function fmtAgo(ts: number): string {
   if (!ts) return "未知";
@@ -851,6 +834,13 @@ export async function getWebhookInfo(env: Env): Promise<AnyRow> {
 }
 
 export async function registerWebhook(env: Env, url: string): Promise<AnyRow> {
+  if (!isSafeHttpsUrl(url)) {
+    throw new Error("Webhook 地址必须是合法的公网 HTTPS 地址");
+  }
+  const secret = (env.TELEGRAM_WEBHOOK_SECRET ?? "").trim();
+  if (!secret) {
+    throw new Error("TELEGRAM_WEBHOOK_SECRET 未配置，拒绝注册未鉴权的 Webhook");
+  }
   const { config, token } = await tgConfig(env);
   if (!token) throw new Error("Telegram token 未配置");
   const ctx: TgCtx = {
@@ -863,6 +853,7 @@ export async function registerWebhook(env: Env, url: string): Promise<AnyRow> {
   };
   const result = await tgApi(ctx, "setWebhook", {
     url,
+    secret_token: secret,
     allowed_updates: ["message", "callback_query"],
   });
   await repo.setSettings(env, {
@@ -918,10 +909,17 @@ export async function ensureTelegramWebhook(env: Env): Promise<{
   if (current) {
     return { registered: false, reason: `已注册：${current}` };
   }
+  const targetUrl = resolveWebhookUrl(env);
+  if (!targetUrl) {
+    return { registered: false, reason: "PUBLIC_BASE_URL 未配置" };
+  }
+  if (!(env.TELEGRAM_WEBHOOK_SECRET ?? "").trim()) {
+    return { registered: false, reason: "TELEGRAM_WEBHOOK_SECRET 未配置" };
+  }
   try {
-    await registerWebhook(env, TELEGRAM_WEBHOOK_URL);
-    console.info(`telegram webhook 已注册：${TELEGRAM_WEBHOOK_URL}`);
-    return { registered: true, reason: TELEGRAM_WEBHOOK_URL };
+    await registerWebhook(env, targetUrl);
+    console.info(`telegram webhook 已注册：${targetUrl}`);
+    return { registered: true, reason: targetUrl };
   } catch (e) {
     console.warn(
       "telegram webhook 自举注册失败",

@@ -91,28 +91,19 @@ import type {
   ShiftGroup as RepoGroup,
 } from "./repo";
 import type { RecordBooks } from "./dns";
+import {
+  type AnyRow,
+  boolOf,
+  isSafeHttpsUrl,
+  numOf,
+  rowOf,
+  rowsOf,
+  strOf,
+  tzNow,
+} from "./utils";
 
 type Bindings = { Bindings: Env };
 type Ctx = Context<Bindings>;
-
-// ---------------------------------------------------------------------------
-// Small narrowing helpers (repo rows are plain objects)
-// ---------------------------------------------------------------------------
-
-type AnyRow = Record<string, unknown>;
-
-const isRow = (v: unknown): v is AnyRow =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-const rowOf = (v: unknown): AnyRow => (isRow(v) ? v : {});
-const rowsOf = (v: unknown): AnyRow[] =>
-  Array.isArray(v) ? v.filter(isRow) : [];
-const strOf = (v: unknown, fallback = ""): string =>
-  typeof v === "string" ? v : v === null || v === undefined ? fallback : String(v);
-const numOf = (v: unknown, fallback = 0): number => {
-  const n = typeof v === "number" ? v : Number(v);
-  return Number.isFinite(n) ? n : fallback;
-};
-const boolOf = (v: unknown): boolean => v === true || v === 1 || v === "1";
 
 // ---------------------------------------------------------------------------
 // Errors — converted to `{ok:false, code, message}` by the onError handler
@@ -131,61 +122,6 @@ class ApiError extends Error {
 const invalid = (message: string) => new ApiError(400, "invalid_request", message);
 const httpErr = (status: number, code: string, message: string) =>
   new ApiError(status, code, message);
-
-// ---------------------------------------------------------------------------
-// Timezone helpers (Asia/Shanghai is the display timezone; store epoch secs)
-// ---------------------------------------------------------------------------
-
-interface TzNow {
-  epoch: number;
-  year: number;
-  month: number;
-  day: number;
-  hour: number;
-  minute: number;
-  iso: string;
-  label: string;
-  dateStr: string;
-  monthDays: number;
-}
-
-function tzNow(tzName: string, at?: Date): TzNow {
-  const date = at ?? new Date();
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone: tzName,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  });
-  const parts: Record<string, string> = {};
-  for (const p of fmt.formatToParts(date)) parts[p.type] = p.value;
-  const year = Number(parts["year"]);
-  const month = Number(parts["month"]);
-  const day = Number(parts["day"]);
-  // hour can come back as "24" for midnight with hour12:false; normalise.
-  let hour = Number(parts["hour"]);
-  if (hour === 24) hour = 0;
-  const minute = Number(parts["minute"]);
-  const second = Number(parts["second"]);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const monthDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  return {
-    epoch: Math.floor(date.getTime() / 1000),
-    year,
-    month,
-    day,
-    hour,
-    minute,
-    iso: `${year}-${pad(month)}-${pad(day)}T${pad(hour)}:${pad(minute)}:${pad(second)}`,
-    label: `${year}-${pad(month)}-${pad(day)} ${pad(hour)}:${pad(minute)}`,
-    dateStr: `${year}-${pad(month)}-${pad(day)}`,
-    monthDays,
-  };
-}
 
 function hhmmToMinutes(value: unknown): number {
   const text = strOf(value).trim();
@@ -232,9 +168,9 @@ async function currentUser(c: Ctx): Promise<string | null> {
       return null;
     }
   } catch (e) {
-    // Blacklist lookup failing (e.g. D1 hiccup) must not turn the whole
-    // request into a 500: the signature itself already verified.
-    console.warn("session revocation check failed, treating as not revoked", e);
+    // Fail-closed: if revocation lookup fails, do not accept the session.
+    console.error("session revocation check failed, rejecting session", e);
+    return null;
   }
   return user;
 }
@@ -257,15 +193,18 @@ function requireCsrf(c: Ctx): void {
 async function attachSession(c: Ctx, username: string, epoch?: number): Promise<void> {
   const ep = epoch ?? (await sessionEpoch(c.env));
   const token = await security.issueSession(username, ep, c.env.SESSION_SECRET);
+  const secure = new URL(c.req.url).protocol === "https:";
   setCookie(c, SESSION_COOKIE, token, {
     maxAge: SESSION_TTL_SECONDS,
     httpOnly: true,
+    secure,
     sameSite: "Lax",
     path: "/",
   });
   setCookie(c, CSRF_COOKIE, await security.newCsrfToken(), {
     maxAge: SESSION_TTL_SECONDS,
     httpOnly: false,
+    secure,
     sameSite: "Lax",
     path: "/",
   });
@@ -280,13 +219,9 @@ const LOGIN_MAX_FAILURES = 8;
 const loginFailures = new Map<string, number[]>();
 
 function clientIp(c: Ctx): string {
-  // Workers always sits behind the Cloudflare edge, so cf-connecting-ip is
-  // authoritative here. (Python used the direct peer, falling back to
-  // X-Forwarded-For only when the peer was a private address.)
-  const cf = c.req.header("cf-connecting-ip")?.trim();
-  if (cf) return cf;
-  const xff = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
-  return xff || "unknown";
+  // Only trust cf-connecting-ip (set by Cloudflare edge); never fall back to
+  // client-spoofable X-Forwarded-For.
+  return c.req.header("cf-connecting-ip")?.trim() || "unknown";
 }
 
 function rateLimited(client: string): boolean {
@@ -535,6 +470,7 @@ async function groupPayload(
   nowTs: number,
   managed?: Map<number, AnyRow>,
   books?: RecordBooks,
+  preloadedServers?: Map<number, ServerView>,
 ): Promise<AnyRow> {
   const tzName = config["timezone"] || "Asia/Shanghai";
   const shiftGroup = group as unknown as ShiftGroupT;
@@ -543,12 +479,19 @@ async function groupPayload(
   const dutyId = picked ? numOf(picked[0]["server_id"]) : 0;
   const shiftStart = picked ? picked[1] : 0;
   const slotKey = String(shiftStart);
-  const run = picked ? rowOf(await repo.getRun(env, numOf(group["id"]), slotKey)) : {};
+  const [runRaw, currentIdx, servers] = await Promise.all([
+    picked ? repo.getRun(env, numOf(group["id"]), slotKey) : Promise.resolve(null),
+    currentMemberIndex(env, shiftGroup, nowTs, tzName),
+    preloadedServers
+      ? Promise.resolve(preloadedServers)
+      : repo.listServers(env).then((list) => {
+          const map = new Map<number, ServerView>();
+          for (const s of list) map.set(numOf(s["id"]), s);
+          return map;
+        }),
+  ]);
+  const run = rowOf(runRaw);
   const nxt = nextSwitchAt(shiftGroup, nowTs, tzName);
-  const servers = new Map<number, ServerView>();
-  for (const s of await repo.listServers(env)) {
-    servers.set(numOf(s["id"]), s);
-  }
 
   const memberPayload = [];
   for (const member of group.members ?? []) {
@@ -598,7 +541,7 @@ async function groupPayload(
     state_label: GROUP_STATES[state] ?? "状态未知",
     note: run["note"] || "",
     updated_at: run["updated_at"] || 0,
-    current_index: await currentMemberIndex(env, shiftGroup, nowTs, tzName),
+    current_index: currentIdx,
   };
 }
 
@@ -832,6 +775,13 @@ async function configFromDraft(env: Env, payload: AnyRow): Promise<Record<string
 
 export const app = new Hono<Bindings>();
 
+app.use("*", async (c, next) => {
+  await next();
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("X-Frame-Options", "DENY");
+  c.header("Referrer-Policy", "no-referrer");
+});
+
 app.onError((err, c) => {
   if (err instanceof ApiError) {
     return new Response(
@@ -858,6 +808,10 @@ app.get("/api/health", (c) => c.json({ status: "ok", version: VERSION }));
 // 不走面板登录。耗时操作（检测、开关机）由 telegram.ts 经 waitUntil
 // 放后台跑，这里快速回 200，避免 Telegram 重发 update 导致重复执行。
 app.post("/api/telegram", async (c) => {
+  const secretHeader = c.req.header("x-telegram-bot-api-secret-token") ?? "";
+  if (!telegram.verifyWebhookSecret(c.env, secretHeader)) {
+    throw httpErr(403, "forbidden", "Telegram Webhook 鉴权失败");
+  }
   let update: unknown = null;
   try {
     update = await c.req.json();
@@ -888,6 +842,13 @@ app.post("/api/v1/setup", async (c) => {
   const payload = await jsonBody(c);
   const username = strOf(payload["username"]).trim();
   const password = strOf(payload["password"]);
+  const requiredSecret = (c.env.ADMIN_PASSWORD ?? "").trim();
+  if (requiredSecret) {
+    const provided = strOf(payload["setup_password"]) || password;
+    if (!security.timingSafeEqualStr(provided, requiredSecret)) {
+      throw httpErr(403, "forbidden", "初始口令与 ADMIN_PASSWORD 不一致");
+    }
+  }
   if (username.length < 3) throw invalid("用户名至少 3 个字符");
   if (password.length < 10) throw invalid("密码至少 10 个字符");
   await repo.setSettings(c.env, {
@@ -904,6 +865,9 @@ app.post("/api/v1/setup", async (c) => {
 
 // -- Auth -----------------------------------------------------------------
 
+const DUMMY_PASSWORD_HASH =
+  "pbkdf2_sha256$100000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+
 app.post("/api/v1/auth/login", async (c) => {
   const client = clientIp(c);
   if (rateLimited(client)) {
@@ -914,7 +878,9 @@ app.post("/api/v1/auth/login", async (c) => {
   const password = strOf(payload["password"]);
   const storedUser = await repo.getSetting(c.env, "admin_username");
   const storedHash = await repo.getSetting(c.env, "admin_password");
-  if (username !== storedUser || !(await security.verifyPassword(password, storedHash ?? ""))) {
+  const userMatch = Boolean(storedUser) && security.timingSafeEqualStr(username, storedUser);
+  const passMatch = await security.verifyPassword(password, storedHash || DUMMY_PASSWORD_HASH);
+  if (!userMatch || !passMatch) {
     recordFailure(client);
     throw httpErr(401, "unauthorized", "用户名或密码不正确");
   }
@@ -947,16 +913,28 @@ app.get("/api/v1/auth/me", async (c) => {
 app.get("/api/v1/overview", async (c) => {
   await requireAdmin(c);
   const env = c.env;
-  const config = await repo.getSettings(env);
+  const [config, keepalives, groups, servers, books, events] = await Promise.all([
+    repo.getSettings(env),
+    repo.listKeepalives(env),
+    repo.listGroups(env),
+    repo.listServers(env),
+    dns.recordBooks(env),
+    repo.listEvents(env, 20, "", ""),
+  ]);
   const tzName = config["timezone"] || "Asia/Shanghai";
   const now = tzNow(tzName);
   const channels = notify.enabledChannels(env, config);
-  const keepalives = await repo.listKeepalives(env);
-  const groups = await repo.listGroups(env);
-  const servers = await repo.listServers(env);
   const managed = managedMap(groups, keepalives);
-  const books = await dns.recordBooks(env);
-  const cards = await dns.booksForCards(env, now.epoch, books);
+  const serversMap = new Map<number, ServerView>(
+    servers.map((s) => [numOf(s["id"]), s]),
+  );
+  const [cards, groupPayloads, dnsSnapshot] = await Promise.all([
+    dns.booksForCards(env, now.epoch, books),
+    Promise.all(
+      groups.map((g) => groupPayload(env, g, config, now.epoch, managed, books, serversMap)),
+    ),
+    dns.snapshot(env, config, now.epoch),
+  ]);
   const nowDate = new Date(now.epoch * 1000);
 
   return c.json({
@@ -975,17 +953,15 @@ app.get("/api/v1/overview", async (c) => {
       in_window: keepaliveWindow(item as unknown as Keepalive, nowDate, tzName),
       dns_record: (books.servers[numOf(item["server_id"])] ?? []).join("、"),
     })),
-    groups: await Promise.all(
-      groups.map((g) => groupPayload(env, g, config, now.epoch, managed, books)),
-    ),
-    dns: await dns.snapshot(env, config, now.epoch),
+    groups: groupPayloads,
+    dns: dnsSnapshot,
     notifications: {
       channels,
       telegram: channels.includes("telegram"),
       email: channels.includes("email"),
       webhook: channels.includes("webhook"),
     },
-    events: await repo.listEvents(env, 20, "", ""),
+    events,
   });
 });
 
@@ -1008,15 +984,15 @@ app.post("/api/v1/reconcile", async (c) => {
 
 app.get("/api/v1/servers", async (c) => {
   await requireAdmin(c);
-  const managed = managedMap(
-    await repo.listGroups(c.env),
-    await repo.listKeepalives(c.env),
-  );
-  const cards = await dns.booksForCards(c.env);
+  const [groups, keepalives, cards, servers] = await Promise.all([
+    repo.listGroups(c.env),
+    repo.listKeepalives(c.env),
+    dns.booksForCards(c.env),
+    repo.listServers(c.env),
+  ]);
+  const managed = managedMap(groups, keepalives);
   return c.json({
-    items: (await repo.listServers(c.env)).map((s) =>
-      serverSummary(s, managed, cards),
-    ),
+    items: servers.map((s) => serverSummary(s, managed, cards)),
   });
 });
 
@@ -1179,13 +1155,20 @@ app.delete("/api/v1/keepalives/:keepaliveId", async (c) => {
 
 app.get("/api/v1/groups", async (c) => {
   await requireAdmin(c);
-  const config = await repo.getSettings(c.env);
+  const [config, books, groups, servers] = await Promise.all([
+    repo.getSettings(c.env),
+    dns.recordBooks(c.env),
+    repo.listGroups(c.env),
+    repo.listServers(c.env),
+  ]);
   const nowTs = tzNow(config["timezone"] || "Asia/Shanghai").epoch;
-  const books = await dns.recordBooks(c.env);
+  const serversMap = new Map<number, ServerView>(
+    servers.map((s) => [numOf(s["id"]), s]),
+  );
   return c.json({
     items: await Promise.all(
-      (await repo.listGroups(c.env)).map((g) =>
-        groupPayload(c.env, g, config, nowTs, undefined, books),
+      groups.map((g) =>
+        groupPayload(c.env, g, config, nowTs, undefined, books, serversMap),
       ),
     ),
   });
@@ -1508,7 +1491,13 @@ app.post("/api/v1/settings", async (c) => {
   const wh = rowOf(payload["webhook"]);
   if (Object.keys(wh).length) {
     putBool("notify_wh_enabled", wh["enabled"]);
-    putStr("notify_wh_url", wh["url"]);
+    if (wh["url"] !== null && wh["url"] !== undefined) {
+      const whUrl = String(wh["url"]).trim();
+      if (whUrl && !isSafeHttpsUrl(whUrl)) {
+        throw invalid("Webhook 地址必须是合法的公网 HTTPS 地址");
+      }
+      updates["notify_wh_url"] = whUrl;
+    }
     putStr("notify_wh_method", wh["method"]);
     putStr("notify_wh_body", wh["body"]);
     if (wh["headers"]) updates["notify_wh_headers"] = String(wh["headers"]);
@@ -1518,18 +1507,27 @@ app.post("/api/v1/settings", async (c) => {
   let newSessionUser: string | null = null;
   const newUsername = strOf(payload["new_username"]).trim();
   const newPassword = payload["new_password"];
+  const currentUsername = await repo.getSetting(env, "admin_username");
+  const changingUsername = Boolean(newUsername) && newUsername !== currentUsername;
+  const changingPassword = newPassword !== null && newPassword !== undefined && newPassword !== "";
 
-  // Changing username/password invalidates every old session ticket.
-  if (newUsername) {
-    if (newUsername.length < 3) throw invalid("用户名至少 3 个字符");
-    if (newUsername !== (await repo.getSetting(env, "admin_username"))) {
-      updates["admin_username"] = newUsername;
-      bumpedEpoch = Math.floor(Date.now() / 1000);
-      updates["session_epoch"] = String(bumpedEpoch);
-      newSessionUser = newUsername;
+  if (changingUsername || changingPassword) {
+    const currentPassword = strOf(payload["current_password"]);
+    const storedHash = await repo.getSetting(env, "admin_password");
+    if (!currentPassword || !(await security.verifyPassword(currentPassword, storedHash ?? ""))) {
+      throw httpErr(403, "forbidden", "修改用户名或密码需要验证当前密码");
     }
   }
-  if (newPassword !== null && newPassword !== undefined && newPassword !== "") {
+
+  // Changing username/password invalidates every old session ticket.
+  if (changingUsername) {
+    if (newUsername.length < 3) throw invalid("用户名至少 3 个字符");
+    updates["admin_username"] = newUsername;
+    bumpedEpoch = Math.floor(Date.now() / 1000);
+    updates["session_epoch"] = String(bumpedEpoch);
+    newSessionUser = newUsername;
+  }
+  if (changingPassword) {
     if (String(newPassword).length < 10) throw invalid("新密码至少 10 个字符");
     updates["admin_password"] = await security.hashPassword(String(newPassword));
     bumpedEpoch = Math.floor(Date.now() / 1000);
@@ -1617,7 +1615,7 @@ app.get("/api/v1/settings/telegram-webhook", async (c) => {
     webhook: await telegram.getWebhookInfo(c.env),
     registered_url: config["tg_webhook_url"] || "",
     disabled: config["tg_webhook_disabled"] === "1",
-    url: telegram.TELEGRAM_WEBHOOK_URL,
+    url: telegram.resolveWebhookUrl(c.env),
   });
 });
 
@@ -1630,7 +1628,10 @@ app.post("/api/v1/settings/telegram-webhook", async (c) => {
     await telegram.deleteWebhook(c.env);
     return c.json({ ok: true, deleted: true });
   }
-  const url = strOf(payload["url"]).trim() || telegram.TELEGRAM_WEBHOOK_URL;
+  const url = strOf(payload["url"]).trim() || telegram.resolveWebhookUrl(c.env);
+  if (!url || !isSafeHttpsUrl(url)) {
+    throw invalid("请配置 PUBLIC_BASE_URL 或提供合法的公网 HTTPS Webhook 地址");
+  }
   const result = await telegram.registerWebhook(c.env, url);
   return c.json({
     ok: true,

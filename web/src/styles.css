@@ -1,11 +1,12 @@
 /* ============================================================================
-   CDT-Management · 设计系统
+   CDT-Management · Kami 纸面编辑风设计系统（参考 tw93/kami）
    ----------------------------------------------------------------------------
-   取向：克制的深绿主色 + 冷灰中性色，靠层次、细边、柔和阴影和克制的渐变
-   做出质感，而不是靠高饱和色块堆砌。浅色像陶瓷，深色像磨砂玻璃。
+   宣纸米白底 (#f5f4ed) + 象牙纸面 (#faf9f5) + 墨蓝主色 (#1B365D) + 温润细边 (#dedbcf)
+   深色模式采用炭墨纸面 (#141413 / #1e1e1c)，克制阴影、强调排版与留白。
    ========================================================================== */
 
 :root {
+  --serif: 'Source Han Serif SC', 'Noto Serif CJK SC', 'Songti SC', Charter, Georgia, Palatino, serif;
   font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI',
     'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
   color-scheme: light;
@@ -13,134 +14,134 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 
-  /* 表面 */
-  --bg: #eceff3;
-  --bg-sheen-1: rgba(16, 122, 88, 0.13);
-  --bg-sheen-2: rgba(38, 99, 184, 0.1);
-  --panel: rgba(255, 255, 255, 0.72);
-  --panel-solid: #ffffff;
-  --panel-soft: rgba(244, 246, 248, 0.9);
-  --panel-inset: rgba(16, 24, 40, 0.028);
+  /* Kami 纸面表面 */
+  --bg: #f5f4ed;
+  --bg-sheen-1: rgba(27, 54, 93, 0.045);
+  --bg-sheen-2: rgba(168, 132, 82, 0.045);
+  --panel: #faf9f5;
+  --panel-solid: #faf9f5;
+  --panel-soft: #f0eee6;
+  --panel-inset: #e8e6dc;
 
-  /* 文字 */
-  --ink: #101318;
-  --ink-soft: #343b45;
-  --muted: #666e7a;
-  --muted-soft: #8b929c;
+  /* 文字：墨黑 / 暖灰 / 橄榄灰 / 石灰 */
+  --ink: #141413;
+  --ink-soft: #3d3d3a;
+  --muted: #504e49;
+  --muted-soft: #6b6a64;
 
-  /* 线 */
-  --line: rgba(19, 28, 41, 0.1);
-  --line-strong: rgba(19, 28, 41, 0.17);
-  --hairline: rgba(255, 255, 255, 0.7);
+  /* 纸面细边 */
+  --line: #e8e6dc;
+  --line-strong: #dedbcf;
+  --hairline: rgba(255, 255, 255, 0.85);
 
-  /* 主色 */
-  --accent: #0b7a58;
-  --accent-2: #0e7490;
-  --accent-grad: linear-gradient(135deg, #0f8b63 0%, #0b7a58 46%, #0a6d6b 100%);
-  --accent-soft: rgba(11, 122, 88, 0.1);
-  --accent-ring: rgba(11, 122, 88, 0.22);
-  --green: #0b7a58;
-  --green-soft: rgba(11, 122, 88, 0.1);
+  /* 主色：Kami 墨蓝 */
+  --accent: #1b365d;
+  --accent-2: #2d5a8a;
+  --accent-grad: linear-gradient(135deg, #244675 0%, #1b365d 100%);
+  --accent-soft: rgba(27, 54, 93, 0.09);
+  --accent-ring: rgba(27, 54, 93, 0.22);
+  --green: #266b4e;
+  --green-soft: rgba(38, 107, 78, 0.11);
 
-  /* 状态色 */
-  --blue: #2563b8;
-  --blue-soft: rgba(37, 99, 184, 0.1);
-  --red: #bd3645;
-  --red-soft: rgba(189, 54, 69, 0.1);
-  --amber: #a06408;
-  --amber-soft: rgba(168, 102, 8, 0.12);
+  /* 状态色（克制低饱和） */
+  --blue: #2d5a8a;
+  --blue-soft: rgba(45, 90, 138, 0.11);
+  --red: #a6343c;
+  --red-soft: rgba(166, 52, 60, 0.1);
+  --amber: #966016;
+  --amber-soft: rgba(150, 96, 22, 0.12);
 
-  /* 形状 */
-  --radius-xl: 22px;
-  --radius-lg: 16px;
-  --radius-md: 11px;
-  --radius-sm: 8px;
+  /* 形状：偏克制的书页圆角 */
+  --radius-xl: 16px;
+  --radius-lg: 12px;
+  --radius-md: 9px;
+  --radius-sm: 6px;
 
-  /* 阴影：三层叠加，近处实、远处虚 */
-  --shadow-1: 0 1px 1px rgba(16, 24, 40, 0.04), 0 2px 6px -2px rgba(16, 24, 40, 0.07);
-  --shadow-2: 0 1px 2px rgba(16, 24, 40, 0.05), 0 8px 20px -12px rgba(16, 24, 40, 0.16);
-  --shadow-3: 0 2px 4px rgba(16, 24, 40, 0.06), 0 24px 48px -28px rgba(16, 24, 40, 0.28);
-  --shadow-pop: 0 8px 16px -8px rgba(16, 24, 40, 0.14), 0 40px 80px -32px rgba(16, 24, 40, 0.32);
+  /* 纸面克制阴影 */
+  --shadow-1: 0 1px 2px rgba(20, 20, 19, 0.04);
+  --shadow-2: 0 2px 8px -2px rgba(20, 20, 19, 0.07), 0 1px 2px rgba(20, 20, 19, 0.04);
+  --shadow-3: 0 8px 24px -8px rgba(20, 20, 19, 0.12), 0 1px 3px rgba(20, 20, 19, 0.05);
+  --shadow-pop: 0 16px 40px -12px rgba(20, 20, 19, 0.18), 0 2px 6px rgba(20, 20, 19, 0.06);
 
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-snap: cubic-bezier(0.34, 1.4, 0.64, 1);
   --t-fast: 130ms;
-  --t-base: 240ms;
+  --t-base: 220ms;
 
-  --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+  --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --bg: #080b0f;
-    --bg-sheen-1: rgba(20, 190, 130, 0.14);
-    --bg-sheen-2: rgba(56, 132, 255, 0.12);
-    --panel: rgba(21, 26, 33, 0.66);
-    --panel-solid: #14181e;
-    --panel-soft: rgba(29, 35, 44, 0.72);
-    --panel-inset: rgba(255, 255, 255, 0.035);
+    --bg: #141413;
+    --bg-sheen-1: rgba(107, 155, 210, 0.07);
+    --bg-sheen-2: rgba(180, 160, 120, 0.05);
+    --panel: #1d1d1b;
+    --panel-solid: #1d1d1b;
+    --panel-soft: #262623;
+    --panel-inset: #30302e;
 
-    --ink: #e9eef5;
-    --ink-soft: #c2cbd6;
-    --muted: #8d97a5;
-    --muted-soft: #6d7784;
+    --ink: #f5f4ed;
+    --ink-soft: #d5d3ca;
+    --muted: #a19f96;
+    --muted-soft: #7c7a72;
 
-    --line: rgba(255, 255, 255, 0.09);
-    --line-strong: rgba(255, 255, 255, 0.16);
-    --hairline: rgba(255, 255, 255, 0.07);
+    --line: #2d2d2a;
+    --line-strong: #3c3c38;
+    --hairline: rgba(255, 255, 255, 0.05);
 
-    --accent: #2fbe8c;
-    --accent-2: #38bdf8;
-    --accent-grad: linear-gradient(135deg, #34d399 0%, #22b184 45%, #1f9d8f 100%);
-    --accent-soft: rgba(47, 190, 140, 0.14);
-    --accent-ring: rgba(47, 190, 140, 0.3);
-    --green: #2fbe8c;
-    --green-soft: rgba(47, 190, 140, 0.14);
+    --accent: #7aa7d9;
+    --accent-2: #9bc0e8;
+    --accent-grad: linear-gradient(135deg, #4b7bb5 0%, #315a8c 100%);
+    --accent-soft: rgba(122, 167, 217, 0.14);
+    --accent-ring: rgba(122, 167, 217, 0.28);
+    --green: #5eb892;
+    --green-soft: rgba(94, 184, 146, 0.14);
 
-    --blue: #5c9bff;
-    --blue-soft: rgba(92, 155, 255, 0.14);
-    --red: #f0707e;
-    --red-soft: rgba(240, 112, 126, 0.14);
-    --amber: #e0a13a;
-    --amber-soft: rgba(224, 161, 58, 0.16);
+    --blue: #7aa7d9;
+    --blue-soft: rgba(122, 167, 217, 0.14);
+    --red: #e0767d;
+    --red-soft: rgba(224, 118, 125, 0.14);
+    --amber: #d9a14a;
+    --amber-soft: rgba(217, 161, 74, 0.15);
 
-    --shadow-1: 0 1px 1px rgba(0, 0, 0, 0.4), 0 2px 6px -2px rgba(0, 0, 0, 0.5);
-    --shadow-2: 0 1px 2px rgba(0, 0, 0, 0.45), 0 10px 24px -14px rgba(0, 0, 0, 0.8);
-    --shadow-3: 0 2px 6px rgba(0, 0, 0, 0.5), 0 28px 56px -30px rgba(0, 0, 0, 0.9);
-    --shadow-pop: 0 10px 20px -10px rgba(0, 0, 0, 0.6), 0 48px 96px -36px rgba(0, 0, 0, 0.95);
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-2: 0 4px 14px -4px rgba(0, 0, 0, 0.55);
+    --shadow-3: 0 12px 32px -10px rgba(0, 0, 0, 0.7);
+    --shadow-pop: 0 20px 48px -12px rgba(0, 0, 0, 0.8);
   }
 
-  /* 登录 / 注册页固定亮色：作为品牌门面不跟随系统深色模式，始终是同一套浅色外观 */
+  /* 登录 / 注册页固定 Kami 浅色宣纸门面 */
   .auth {
     color-scheme: light;
-    --bg: #eceff3;
-    --panel: rgba(255, 255, 255, 0.72);
-    --panel-solid: #ffffff;
-    --panel-soft: rgba(244, 246, 248, 0.9);
-    --panel-inset: rgba(16, 24, 40, 0.028);
-    --ink: #101318;
-    --ink-soft: #343b45;
-    --muted: #666e7a;
-    --muted-soft: #8b929c;
-    --line: rgba(19, 28, 41, 0.1);
-    --line-strong: rgba(19, 28, 41, 0.17);
-    --hairline: rgba(255, 255, 255, 0.7);
-    --accent: #0b7a58;
-    --accent-2: #0e7490;
-    --accent-grad: linear-gradient(135deg, #0f8b63 0%, #0b7a58 46%, #0a6d6b 100%);
-    --accent-soft: rgba(11, 122, 88, 0.1);
-    --accent-ring: rgba(11, 122, 88, 0.22);
-    --green: #0b7a58;
-    --green-soft: rgba(11, 122, 88, 0.1);
-    --red: #bd3645;
-    --red-soft: rgba(189, 54, 69, 0.1);
-    --amber: #a06408;
-    --amber-soft: rgba(168, 102, 8, 0.12);
-    --shadow-1: 0 1px 1px rgba(16, 24, 40, 0.04), 0 2px 6px -2px rgba(16, 24, 40, 0.07);
-    --shadow-2: 0 1px 2px rgba(16, 24, 40, 0.05), 0 8px 20px -12px rgba(16, 24, 40, 0.16);
-    --shadow-3: 0 2px 4px rgba(16, 24, 40, 0.06), 0 24px 48px -28px rgba(16, 24, 40, 0.28);
-    --shadow-pop: 0 8px 16px -8px rgba(16, 24, 40, 0.14), 0 40px 80px -32px rgba(16, 24, 40, 0.32);
+    --bg: #f5f4ed;
+    --panel: #faf9f5;
+    --panel-solid: #faf9f5;
+    --panel-soft: #f0eee6;
+    --panel-inset: #e8e6dc;
+    --ink: #141413;
+    --ink-soft: #3d3d3a;
+    --muted: #504e49;
+    --muted-soft: #6b6a64;
+    --line: #e8e6dc;
+    --line-strong: #dedbcf;
+    --hairline: rgba(255, 255, 255, 0.85);
+    --accent: #1b365d;
+    --accent-2: #2d5a8a;
+    --accent-grad: linear-gradient(135deg, #244675 0%, #1b365d 100%);
+    --accent-soft: rgba(27, 54, 93, 0.09);
+    --accent-ring: rgba(27, 54, 93, 0.22);
+    --green: #266b4e;
+    --green-soft: rgba(38, 107, 78, 0.11);
+    --red: #a6343c;
+    --red-soft: rgba(166, 52, 60, 0.1);
+    --amber: #966016;
+    --amber-soft: rgba(150, 96, 22, 0.12);
+    --shadow-1: 0 1px 2px rgba(20, 20, 19, 0.04);
+    --shadow-2: 0 2px 8px -2px rgba(20, 20, 19, 0.07), 0 1px 2px rgba(20, 20, 19, 0.04);
+    --shadow-3: 0 8px 24px -8px rgba(20, 20, 19, 0.12), 0 1px 3px rgba(20, 20, 19, 0.05);
+    --shadow-pop: 0 16px 40px -12px rgba(20, 20, 19, 0.18), 0 2px 6px rgba(20, 20, 19, 0.06);
     background: var(--bg);
   }
 }

@@ -76,15 +76,16 @@ export async function getSettings(env: Env): Promise<SettingsMap> {
   for (const row of rows) {
     data[asStr(row["key"])] = asStr(row["value"]);
   }
-  for (const key of SENSITIVE_SETTINGS) {
-    if (data[key]) {
+  await Promise.all(
+    Array.from(SENSITIVE_SETTINGS).map(async (key) => {
+      if (!data[key]) return;
       try {
         data[key] = await decrypt(data[key] as string, env.ENCRYPTION_KEY);
       } catch {
         data[key] = "";
       }
-    }
-  }
+    }),
+  );
   return data;
 }
 
@@ -218,6 +219,25 @@ export async function flagValueNum(env: Env, key: string): Promise<number | null
   }
   const value = Number(row["value"]);
   return Number.isFinite(value) ? value : null;
+}
+
+/** Fetch all flags matching a key prefix as a Map<key, numeric value>. */
+export async function getFlagsByPrefix(
+  env: Env,
+  prefix: string,
+): Promise<Map<string, number>> {
+  const rows = await query<Row>(
+    env.DB,
+    "SELECT key, value FROM flags WHERE substr(key, 1, ?) = ?",
+    [prefix.length, prefix],
+  );
+  const out = new Map<string, number>();
+  for (const row of rows) {
+    const k = asStr(row["key"]);
+    const v = Number(row["value"]);
+    if (k && Number.isFinite(v)) out.set(k, v);
+  }
+  return out;
 }
 
 /** Daily-traffic baseline keys look like `traffic_day:<serverId>:<YYYY-MM-DD>`. */

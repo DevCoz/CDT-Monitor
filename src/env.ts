@@ -12,6 +12,8 @@ export interface Env {
   CLOUDFLARE_ACCOUNT_ID?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_CHAT_ID?: string;
+  TELEGRAM_WEBHOOK_SECRET?: string; // secret_token for Telegram webhook verification
+  PUBLIC_BASE_URL?: string;         // e.g. https://cdt.example.com (for Telegram webhook registration)
   EMAIL_WEBHOOK_URL?: string;       // optional external email provider hook (see notify)
   EMAIL_API_KEY?: string;
   CDT_DRY_RUN?: string;             // "1" = in-memory Aliyun mocks, no live calls
