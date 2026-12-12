@@ -22,33 +22,15 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 18px 12px 14px;
-  border-right: 1px solid var(--line);
-  /* 玻璃质感：上浓下淡，透出背景的环境光。
-     上一行是给不支持 color-mix 的浏览器兜底（Chrome < 111 / Safari < 16.2 /
-     Firefox < 113，Win7/8.1 上的 Chrome 109 就在此列）：那条渐变会整条失效，
-     侧栏直接变全透明，只剩一条右边线。留着纯色至少还是块实心面板。 */
+  padding: 20px 14px 16px;
+  border-right: 1px solid var(--line-strong);
+  /* Kami 象牙纸面侧栏，告别玻璃拟态 */
   background: var(--panel-solid);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--panel-solid) 58%, transparent),
-    color-mix(in srgb, var(--panel-solid) 26%, transparent)
-  );
-  backdrop-filter: blur(20px) saturate(1.5);
-  -webkit-backdrop-filter: blur(20px) saturate(1.5);
   z-index: 20;
 }
 
-/* 右边缘一道竖向渐变细线，代替死板的 1px 边框 */
 .sidebar::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: -1px;
-  width: 1px;
-  background: linear-gradient(180deg, transparent, var(--line-strong) 18%, var(--line) 82%, transparent);
-  pointer-events: none;
+  display: none;
 }
 
 .sidebar .brand {
@@ -97,9 +79,10 @@
 
 .brand-text strong {
   display: block;
-  font-size: 13.5px;
-  font-weight: 660;
-  letter-spacing: -0.024em;
+  font-family: var(--serif);
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--ink);
   overflow: hidden;
   text-overflow: ellipsis;
