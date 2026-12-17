@@ -6,3 +6,7 @@ web/node_modules/
 web/dist/
 .DS_Store
 DEPLOYMENT.md
+
+src/*.private.ts
+wrangler.private.toml
+tsconfig.private.json

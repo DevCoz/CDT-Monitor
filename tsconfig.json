@@ -1,1 +1,33 @@
-{"compilerOptions":{"forceConsistentCasingInFileNames":true,"lib":["ES2022"],"module":"ESNext","moduleResolution":"bundler","noUncheckedIndexedAccess":true,"outDir":"dist","skipLibCheck":true,"strict":true,"target":"ES2022","types":["@cloudflare/workers-types"]},"exclude":["node_modules","web","dist"],"include":["src/**/*.ts"]}
+{
+  "compilerOptions": {
+    "forceConsistentCasingInFileNames": true,
+    "lib": [
+      "ES2022"
+    ],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "noUncheckedIndexedAccess": true,
+    "outDir": "dist",
+    "skipLibCheck": true,
+    "strict": true,
+    "target": "ES2022",
+    "types": [
+      "@cloudflare/workers-types"
+    ],
+    "baseUrl": ".",
+    "paths": {
+      "cdt-auth": [
+        "./src/auth.ts"
+      ]
+    }
+  },
+  "exclude": [
+    "node_modules",
+    "web",
+    "dist",
+    "src/**/*.private.ts"
+  ],
+  "include": [
+    "src/**/*.ts"
+  ]
+}
