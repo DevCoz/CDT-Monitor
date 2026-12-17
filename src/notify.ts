@@ -17,6 +17,7 @@
 import type { Env } from "./env";
 import * as messages from "./messages";
 import * as repo from "./repo";
+import { BRAND } from "./settings";
 import { isSafeHttpsUrl, todayKey } from "./utils";
 
 export { todayKey };
@@ -41,7 +42,7 @@ export interface Message {
 
 export type NotifyChannel = "telegram" | "email" | "webhook";
 
-export const BRAND = "CDT-Management";
+export { BRAND };
 /** 与 Python `settings.HTTP_TIMEOUT`（12 秒）一致。 */
 export const HTTP_TIMEOUT_MS = 12_000;
 

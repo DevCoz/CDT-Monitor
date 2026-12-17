@@ -704,8 +704,8 @@ export function reportBlock(server: ServerInfo): string {
 export function dailyReport(servers: ServerInfo[], timestamp: string): Message {
   return makeMessage(
     "daily_report",
-    "📊 <b>CDT-Management 每日报告</b>",
-    "CDT-Management 每日报告",
+    "📊 <b>CDT Monitor 每日报告</b>",
+    "CDT Monitor 每日报告",
     servers.map((s) => reportBlock(s)).join("\n\n") + `\n\n⏰ 更新时间：${timestamp}`,
   );
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
+  Cloud,
   Gauge,
   Globe2,
   HeartPulse,
@@ -101,7 +102,7 @@ export default function App() {
   const [view, setView] = useState<View>('dashboard')
   const [meta, setMeta] = useState<InitStatus>({
     initialized: false,
-    brand: 'CDT-Management',
+    brand: 'CDT Monitor',
     version: '',
     repo: '',
   })
@@ -579,7 +580,7 @@ export default function App() {
     return (
       <Auth
         mode={phase}
-        brand={meta.brand || 'CDT-Management'}
+        brand={meta.brand || 'CDT Monitor'}
         onDone={() => {
           setPhase('loading')
           void loadAll().catch(() => setPhase('login'))
@@ -625,7 +626,7 @@ export default function App() {
           onClick={() => setView('dashboard')}
         >
           <div className="brand-mark">
-            <Repeat size={18} />
+            <Cloud size={20} aria-hidden="true" />
           </div>
           <div className="brand-text">
             <strong>{overview.brand}</strong>
